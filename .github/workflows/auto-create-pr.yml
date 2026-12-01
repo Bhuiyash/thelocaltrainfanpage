@@ -1,0 +1,36 @@
+name: Auto Create PR
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  open-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Open draft PR to main if none exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          existing=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq 'length')
+          if [ "$existing" != "0" ]; then
+            echo "PR already exists for $BRANCH"
+            exit 0
+          fi
+
+          title=$(git log -1 --pretty=%s)
+          body="Auto-created from branch \`$BRANCH\`."
+          # Branch names like issue-3-footer link the PR to that issue
+          issue=$(echo "$BRANCH" | grep -oiE 'issue-[0-9]+' | head -1 | grep -oE '[0-9]+' || true)
+          if [ -n "$issue" ]; then
+            body="$body"$'\n\n'"Fixes #$issue"
+          fi
+
+          gh pr create --draft --base main --head "$BRANCH" --title "$title" --body "$body"
