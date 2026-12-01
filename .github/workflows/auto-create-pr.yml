@@ -14,10 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Open draft PR to main if none exists
+      - name: Open PR to main if none exists, then request Copilot review
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional PR_BOT_TOKEN (fine-grained PAT, Pull requests: write) makes the Copilot request more reliable
+          GH_TOKEN: ${{ secrets.PR_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           BRANCH: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           existing=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq 'length')
           if [ "$existing" != "0" ]; then
@@ -33,4 +35,10 @@ jobs:
             body="$body"$'\n\n'"Fixes #$issue"
           fi
 
-          gh pr create --draft --base main --head "$BRANCH" --title "$title" --body "$body"
+          gh pr create --base main --head "$BRANCH" --title "$title" --body "$body"
+
+          number=$(gh pr view "$BRANCH" --json number --jq .number)
+          if ! gh api -X POST "repos/$REPO/pulls/$number/requested_reviewers" \
+               -f 'reviewers[]=copilot-pull-request-reviewer[bot]' > /dev/null; then
+            echo "::warning::Could not request Copilot review. Use the ruleset 'Automatically request Copilot code review' or add a PR_BOT_TOKEN secret."
+          fi
